@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FREEZER CHALLENGE - Balanced Horror</title>
+    <style>
+        body {
+            margin: 0; background: #000; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            height: 100vh; font-family: 'Arial', sans-serif;
+        }
+        #game-container {
+            position: relative; width: 400px; height: 600px;
+            box-shadow: 0 0 80px rgba(0, 50, 100, 0.5);
+            border: 2px solid #1a1a1a;
+        }
+        canvas { display: block; background: #050508; }
+        #overlay {
+            position: absolute; inset: 0;
+            background: radial-gradient(circle, rgba(10,10,20,0.95) 0%, rgba(0,0,0,1) 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 10; text-align: center; color: #fff; transition: 0.5s;
+        }
+        .title-glitch {
+            font-size: 2.8rem; font-weight: 900; color: #00f2ff;
+            text-shadow: 2px 2px #ff0000; margin-bottom: 20px;
+        }
+        .menu-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 25px; border-radius: 15px; border: 1px solid #00f2ff33; width: 80%;
+        }
+        .lvl-btn {
+            display: block; width: 100%; padding: 12px; margin: 10px 0;
+            background: transparent; border: 1px solid #fff3;
+            color: #fff; cursor: pointer; font-size: 1.1rem; border-radius: 5px;
+            transition: 0.3s;
+        }
+        .lvl-btn:hover { background: #00f2ff22; border-color: #00f2ff; }
+        #score-hud {
+            position: absolute; top: 20px; left: 20px; color: #00f2ff;
+            font-size: 22px; font-weight: bold; z-index: 5;
+        }
+        .hidden { opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="score-hud">الضحايا: 0</div>
+        
+        <div id="overlay">
+            <h1 class="title-glitch">FREEZER<br>CHALLENGE</h1>
+            <div class="menu-card" id="menu">
+                <button class="lvl-btn" onclick="startLevel('easy')">مستوى بارد (سهل)</button>
+                <button class="lvl-btn" onclick="startLevel('medium')">مستوى الصقيع (متوسط)</button>
+                <button class="lvl-btn" onclick="startLevel('hard')">مستوى التجمد (صعب)</button>
+            </div>
+            <div id="game-over-screen" style="display: none;">
+                <h2 style="color: #ff0000;">انتهت الرحلة!</h2>
+                <button class="lvl-btn" onclick="location.reload()">حاول مرة أخرى</button>
+            </div>
+        </div>
+
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
+    const scoreHud = document.getElementById('score-hud');
+    
+    let bird, pipes, particles, score, isPlaying, levelConfig;
+
+    // إعدادات "متوازنة": أصعب من المرة الأولى، أسهل من المستحيل
+    const levels = {
+        easy: { speed: 3, gap: 180, color: '#1a3a5a', g: 0.4, jump: -7.5 },
+        medium: { speed: 4.5, gap: 155, color: '#4a1a1a', g: 0.5, jump: -8.5 },
+        hard: { speed: 6, gap: 135, color: '#2a004a', g: 0.6, jump: -9.5, shake: 2 }
+    };
+
+    function startLevel(lvl) {
+        levelConfig = levels[lvl];
+        bird = { x: 60, y: 300, w: 30, h: 30, v: 0, g: levelConfig.g, jump: levelConfig.jump };
+        pipes = []; particles = []; score = 0; isPlaying = true;
+        
+        for(let i=0; i<50; i++) particles.push({
+            x: Math.random()*canvas.width, y: Math.random()*canvas.height, v: Math.random()*2+1
+        });
+
+        overlay.classList.add('hidden');
+        loop();
+    }
+
+    function drawBird() {
+        ctx.save();
+        ctx.translate(bird.x + bird.w/2, bird.y + bird.h/2);
+        ctx.rotate(Math.min(Math.PI/4, Math.max(-Math.PI/4, bird.v * 0.05)));
+        
+        ctx.shadowBlur = 15; ctx.shadowColor = "#0af";
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(0, 0, bird.w/2, 0, Math.PI, true);
+        ctx.lineTo(-bird.w/2, bird.h/2);
+        ctx.lineTo(bird.w/2, bird.h/2);
+        ctx.fill();
+        
+        ctx.fillStyle = "red";
+        ctx.beginPath(); ctx.arc(-5, -2, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(5, -2, 3, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+
+    function drawPipes() {
+        pipes.forEach(p => {
+            let grad = ctx.createLinearGradient(p.x, 0, p.x + 60, 0);
+            grad.addColorStop(0, '#000');
+            grad.addColorStop(0.5, levelConfig.color);
+            grad.addColorStop(1, '#000');
+            
+            ctx.fillStyle = grad;
+            ctx.fillRect(p.x, 0, 60, p.top);
+            ctx.fillRect(p.x, canvas.height - p.bot, 60, p.bot);
+
+            // أسنان جليدية (أقصر قليلاً لتكون عادلة)
+            ctx.fillStyle = "#fff";
+            for(let i=0; i<60; i+=20) {
+                ctx.beginPath();
+                ctx.moveTo(p.x + i, p.top);
+                ctx.lineTo(p.x + i + 10, p.top + 15);
+                ctx.lineTo(p.x + i + 20, p.top);
+                ctx.fill();
+                
+                ctx.beginPath();
+                ctx.moveTo(p.x + i, canvas.height - p.bot);
+                ctx.lineTo(p.x + i + 10, canvas.height - p.bot - 15);
+                ctx.lineTo(p.x + i + 20, canvas.height - p.bot);
+                ctx.fill();
+            }
+        });
+    }
+
+    function update() {
+        bird.v += bird.g;
+        bird.y += bird.v;
+
+        if(pipes.length === 0 || pipes[pipes.length-1].x < canvas.width - 240) {
+            let h = Math.random() * (canvas.height - levelConfig.gap - 100) + 50;
+            pipes.push({ x: canvas.width, top: h, bot: canvas.height - h - levelConfig.gap });
+        }
+
+        pipes.forEach((p, i) => {
+            p.x -= levelConfig.speed;
+            
+            if(bird.x + 25 > p.x && bird.x < p.x + 60) {
+                if(bird.y < p.top || bird.y + 25 > canvas.height - p.bot) endGame();
+            }
+
+            if(p.x + 60 < 0) {
+                pipes.splice(i, 1);
+                score++;
+                scoreHud.innerText = `الضحايا: ${score}`;
+            }
+        });
+
+        if(bird.y > canvas.height || bird.y < -50) endGame();
+    }
+
+    function endGame() {
+        isPlaying = false;
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('game-over-screen').style.display = 'block';
+        overlay.classList.remove('hidden');
+    }
+
+    function loop() {
+        if(!isPlaying) return;
+        ctx.fillStyle = "#050508";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        if(levelConfig.shake) {
+            ctx.save();
+            ctx.translate((Math.random()-0.5)*levelConfig.shake, (Math.random()-0.5)*levelConfig.shake);
+        }
+
+        ctx.fillStyle = "#fff";
+        particles.forEach(p => {
+            p.y += p.v;
+            if(p.y > canvas.height) p.y = 0;
+            ctx.globalAlpha = 0.2;
+            ctx.fillRect(p.x, p.y, 2, 2);
+            ctx.globalAlpha = 1;
+        });
+
+        drawPipes();
+        drawBird();
+        update();
+        if(levelConfig.shake) ctx.restore();
+        requestAnimationFrame(loop);
+    }
+
+    const jump = () => { if(isPlaying) bird.v = bird.jump; };
+    window.addEventListener('keydown', (e) => { if(e.code === 'Space') jump(); });
+    canvas.addEventListener('mousedown', jump);
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); });
+</script>
+</body>
+</html>
